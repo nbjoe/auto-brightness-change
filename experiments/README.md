@@ -5,3 +5,7 @@
 3. 用配对反馈比较 RGB 与 RGB + IR。单列覆盖率、能耗、误差及有效使用时长内的纠正次数。
 
 不提交真实用户日志、图像、数据库或可还原个人作息的记录。
+
+## Colab 与 VS Code
+
+打开 AutoBrightness_Colab.ipynb，选择内核 → Colab → Auto Connect，按需登录 Google。选托管 CPU 即可。第一段只用模拟点，第二段仅在 Colab 内存读取 Zenodo v4 两个 CSV 并验证发布方校验值。正常输出包含 CURVE_OK 和 DATA_OK。不需要 Drive 挂载或原图。运行时回收后需重新读取数据。云端副本与 Git 不自动同步，提交前清除所有输出。

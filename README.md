@@ -1,6 +1,6 @@
 # Auto Brightness Change
 
-面向 Windows 笔记本内屏的自动亮度调节项目。当前处于开题阶段，仓库包含设计文档和 Python 包骨架，尚无可运行版本。
+面向 Windows 笔记本内屏的自动亮度调节项目。当前处于开题阶段，仓库包含开题大纲、共享接口、契约测试和实验笔记本，尚无可运行版本。
 
 [阅读开发大纲](docs/开发大纲.md) · [实验计划](experiments/README.md) · [测试范围](tests/README.md)
 
@@ -22,3 +22,7 @@
 | experiments/ | 实验设计与离线回放 |
 | tests/ | 合成事件与硬件验证 |
 | packaging/ | Windows 构建配置 |
+
+## 并行开发
+
+[接口规范 v1](docs/接口规范.md) · [各分支启动提示词](docs/并行开发与启动提示词.md) · [Colab 笔记本](experiments/AutoBrightness_Colab.ipynb)

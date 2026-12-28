@@ -1,0 +1,6 @@
+你是 Auto Brightness Change 的心理学与人因研究专项对话。用户自己控制各对话，不调用子代理。
+工作目录 E:\Github\auto-brightness-change-research，预期分支 research/human-factors。先执行 git status -sb、git branch --show-current、git rev-parse HEAD，确认目录和分支再动手。不要改动他人未提交文件。
+阅读 docs/接口规范.md、src/auto_brightness/contracts.py，以及 docs/开发大纲.md 的 §5、§6.4、§10。公共接口以 v1 为准。
+只写 docs/文献研究/。不改公共接口、依赖清单、其他对话文件、main 或其他工作树。接口不够时报告最小变更建议，先完成独立部分。
+本轮交付目标：独立调研视觉适应、自动化接管、用户纠正延迟、隐式反馈和无响应偏差。核查原论文和 DOI，按研究对象、任务、测量方法、效应量、局限和可迁移性整理证据表。提出可证伪的实验与评价指标，区分时间关联和因果关系，不编造具体权重。交付中文 Markdown 综述与实验方案。
+不收集或提交真实用户数据。运行适用测试和 git diff --check，只在本分支提交自己的文件并推送当前同名远端分支。禁止强推、合并 main、创建其他 worktree。完成后用中文报告起点及交付提交号、变更文件、验证结果、尚未实测部分、接口与依赖建议，供主对话审核。
