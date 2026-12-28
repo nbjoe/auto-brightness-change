@@ -29,3 +29,10 @@ models/
 *.npz
 *.pkl
 *.joblib
+
+# Linked worktrees at the project root only
+/hardware/
+/learning/
+/research/
+/ui/
+/colab/
