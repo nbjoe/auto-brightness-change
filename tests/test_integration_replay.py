@@ -1,19 +1,5 @@
-"""Run from the main worktree with python -B tests/phase1_replay.py."""
-import sys
+"""Integrated replay against the modules installed in this checkout."""
 import unittest
-from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
-
-import auto_brightness.hardware as hardware
-import auto_brightness.learning as learning
-import auto_brightness.metering as metering
-
-# Resolve only the participating modules. Always use main's contracts.
-for tree, package in (("hardware", hardware), ("hardware", learning),
-                      ("learning", learning), ("learning", metering)):
-    package.__path__.append(str(ROOT.joinpath(tree, "src", *package.__name__.split("."))))
 
 from auto_brightness.contracts import (
     Adjustment, Feedback, Interval, Mode, Profile, Reading, Source, State,
@@ -116,9 +102,4 @@ class Replay(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    suite = unittest.defaultTestLoader.loadTestsFromTestCase(Replay)
-    for tree, pattern in (("", "test*.py"), ("hardware", "test_hardware*.py"),
-                          ("learning", "test_learning*.py")):
-        directory = ROOT / tree / "tests"
-        suite.addTests(unittest.TestLoader().discover(str(directory), pattern=pattern))
-    raise SystemExit(not unittest.TextTestRunner().run(suite).wasSuccessful())
+    unittest.main()
