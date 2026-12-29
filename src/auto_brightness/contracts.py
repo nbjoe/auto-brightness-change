@@ -86,6 +86,12 @@ class Reading:
         return Mode.RGB if self.ir is None else Mode.DUAL
 
 
+def _check_times(*times: int | None) -> None:
+    known = [t for t in times if t is not None]
+    if any(type(t) is not int or t < 0 for t in known) or known != sorted(known):
+        raise ValueError("Invalid monotonic timestamps")
+
+
 @dataclass(frozen=True, slots=True)
 class Adjustment:
     event_id: str
@@ -97,11 +103,14 @@ class Adjustment:
     source: Source
     reasons: tuple[str, ...] = ()
     parent_prediction_id: str | None = None
+    first_observed_ms: int | None = None
+    stabilized_ms: int | None = None
 
     def __post_init__(self):
         _bounded(self.before)
         _bounded(self.after)
-        if not all((self.event_id, self.session_id, self.display_key)) or self.t_ms < 0:
+        _check_times(self.first_observed_ms, self.t_ms, self.stabilized_ms)
+        if not all((self.event_id, self.session_id, self.display_key)) or self.t_ms is None:
             raise ValueError("Missing event identity or invalid time")
         if not isinstance(self.source, Source):
             raise ValueError("Use Source enum")
@@ -176,6 +185,11 @@ class Result:
     reached: int | None
     cancelled: bool
     error: str | None = None
+    first_applied_ms: int | None = None
+    last_applied_ms: int | None = None
+
+    def __post_init__(self):
+        _check_times(self.first_applied_ms, self.last_applied_ms)
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,6 +205,10 @@ class Hardware(Protocol):
     def apply_change(self, action: Action, cancel: Callable[[], bool]) -> Result: ...
 
 
+class PreviewHardware(Hardware, Protocol):
+    def finish_preview(self, display_key: str) -> None: ...
+
+
 class Meter(Protocol):
     def measure_rgb(self, profile: Profile) -> Reading | None: ...
     def measure_dual(self, profile: Profile) -> Reading | None: ...
@@ -203,7 +221,7 @@ class Predictor(Protocol):
 
 class Controller(Protocol):
     def plan_change(self, display_key: str, current: int,
-                    preference: Preference, state: State) -> Action | None: ...
+                    preference: Preference | None, state: State) -> Action | None: ...
 
 
 class Store(Protocol):
