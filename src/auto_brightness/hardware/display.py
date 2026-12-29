@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from ..contracts import Action, Adjustment, Capabilities, Result, Source
 from .probe import probe_windows
-from .watcher import Step, Watcher
+from .watcher import HISTORY_LIMIT, Step, Watcher, timing_fields
 
 
 @dataclass(frozen=True)
@@ -51,6 +51,11 @@ class HardwareAdapter:
         while b and b.ready and not cancel():
             yield b.ready.popleft()
 
+    def finish_preview(self, display_key: str) -> None:
+        """Forget the restore point on save without touching brightness."""
+        if self.backend and self.backend.display_key == display_key:
+            self.backend.preview = None
+
     def apply_change(self, action: Action, cancel: Callable[[], bool]) -> Result:
         b = self.backend
         op = action.op_id
@@ -62,44 +67,61 @@ class HardwareAdapter:
         revision = b.revision
         if b.preview and b.preview[1] != revision:
             b.preview = None
+        if b.preview and action.purpose in (Source.AUTO, Source.TEST):
+            return Result(op, b.current, True, "PREVIEW_ACTIVE")
         if b.pending or (action.purpose == Source.RESTORE and b.preview != (target, revision)):
             return Result(op, b.current, True, "EXTERNAL_CHANGE_OR_NO_PREVIEW")
 
         start = b.current
+        if len(b.intents) >= HISTORY_LIMIT:
+            del b.intents[next(iter(b.intents))]
         b.intents[op] = Intent(b.session_id, action, start, b.now)
         path = [x for x in b.levels if start < x <= target or target <= x < start]
         if target < start:
             path.reverse()
+        first = last = None
+
+        def result(value: int | None, cancelled: bool, error: str | None = None) -> Result:
+            return Result(op, value, cancelled, error, **timing_fields(
+                Result, first_applied_ms=first, last_applied_ms=last))
+
+        if not path and action.purpose == Source.PREVIEW:
+            if cancel() or b.revision != revision:
+                return result(start, True)
+            b.preview = b.preview or (start, revision)
+            b.prediction = None
         reached = start
         for seq, level in enumerate(path, 1):
             if cancel() or b.revision != revision:
-                return Result(op, reached, True)
+                return result(reached, True)
             if action.purpose == Source.PREVIEW:
                 b.preview = b.preview or (start, revision)
-            elif action.purpose != Source.RESTORE:
-                b.preview = None
+            b.prediction = None
             step = Step(action, seq, b.now, level)
             b.steps.append(step)
-            b.prediction = None
             try:
                 step.readback = b.send(step)
             except OSError:
-                return Result(op, None, False, "WRITE_FAILED")
+                return result(None, False, "WRITE_FAILED")
             if b.revision != revision:
-                return Result(op, reached, True)
+                return result(reached, True)
             if step.readback != level:
                 if step.readback in b.levels:
                     b.observe(b.now, step.readback, step.readback)
-                    return Result(op, step.readback, False, "READBACK_MISMATCH")
-                return Result(op, None, False, "READBACK_INVALID")
+                    return result(step.readback, False, "READBACK_MISMATCH")
+                return result(None, False, "READBACK_INVALID")
             step.success = True
+            b.echoes.append(step)
+            last = b.now
+            if first is None:
+                first = last
             reached = b.current = level
             if action.purpose == Source.AUTO:
                 b.prediction = action.prediction_id
             if b.after_step:
                 b.after_step(step)
             if b.revision != revision:
-                return Result(op, reached, True)
+                return result(reached, True)
         if action.purpose == Source.RESTORE:
             b.preview = None
-        return Result(op, reached, False)
+        return result(reached, False)
