@@ -8,28 +8,7 @@ $ProgressPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 Add-Type -TypeDefinition @'
 using System;
-using System.Runtime.InteropServices;
-
-[ComImport, Guid("5B0D3235-4DBA-4D44-865E-8F1D0E4FD04D"),
- InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-interface IMemoryBufferByteAccess {
-    void GetBuffer(out IntPtr data, out uint capacity);
-}
-
 public static class PackedPixels {
-    public static void CopyPlane(object reference, int origin, int stride, int rows,
-                                 int width, byte[] destination, int offset) {
-        IntPtr data;
-        uint capacity;
-        ((IMemoryBufferByteAccess)reference).GetBuffer(out data, out capacity);
-        if (data == IntPtr.Zero || rows <= 0 || width <= 0 || Math.Abs((long)stride) < width)
-            throw new ArgumentException();
-        for (int y = 0; y < rows; ++y) {
-            int start = checked(origin + y * stride);
-            if (start < 0 || (long)start + width > capacity) throw new ArgumentException();
-            Marshal.Copy(IntPtr.Add(data, start), destination, checked(offset + y * width), width);
-        }
-    }
     public static double Mean(byte[] pixels, int count) {
         long total = 0;
         for (int i = 0; i < count; ++i) total += pixels[i];
@@ -46,18 +25,10 @@ function Copy-Pixels($bitmap, [int]$width, [int]$height, [bool]$rgb) {
         $length += $length / 2
     } elseif ($bitmap.BitmapPixelFormat -ne 'Gray8') { throw 'GRAY8' }
     $bytes = [byte[]]::new($length)
-    $buffer = $bitmap.LockBuffer('Read')
-    try {
-        $reference = $buffer.CreateReference()
-        try {
-            $plane = $buffer.GetPlaneDescription(0)
-            [PackedPixels]::CopyPlane($reference,$plane.StartIndex,$plane.Stride,$height,$width,$bytes,0)
-            if ($rgb) {
-                $uv = $buffer.GetPlaneDescription(1)
-                [PackedPixels]::CopyPlane($reference,$uv.StartIndex,$uv.Stride,($height / 2),$width,$bytes,($width * $height))
-            }
-        } finally { $reference.Dispose() }
-    } finally { $buffer.Dispose() }
+    # CopyToBuffer packs pixel planes without exposing WinRT COM references to PowerShell.
+    $outputBuffer = [System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions]::AsBuffer($bytes)
+    $bitmap.CopyToBuffer($outputBuffer)
+    if ($outputBuffer.Length -ne $length) { throw 'BAD_LENGTH' }
     return ,$bytes
 }
 
@@ -66,7 +37,7 @@ function Get-AliasKey([string]$value) {
     try {
         $bytes = [Text.Encoding]::UTF8.GetBytes($value)
         return [BitConverter]::ToString($hash.ComputeHash($bytes)).Replace('-', '').Substring(0,24)
-    } finally { $hash.Dispose() }
+    } finally { ([System.IDisposable]$hash).Dispose() }
 }
 
 $groupType=[Windows.Media.Capture.Frames.MediaFrameSourceGroup, Windows.Media.Capture.Frames, ContentType=WindowsRuntime]
@@ -124,8 +95,8 @@ function Get-FramePacket($reader, [bool]$rgb) {
                 info=@{format=$format; width=$w; height=$h; ms=[long]$stamp.TotalMilliseconds;
                        mean=[PackedPixels]::Mean($bytes,($w * $h))}
             }
-        } finally { $bitmap.Dispose() }
-    } finally { $frame.Dispose() }
+        } finally { ([System.IDisposable]$bitmap).Dispose() }
+    } finally { ([System.IDisposable]$frame).Dispose() }
 }
 
 $pair = $groups | Where-Object { $_.SourceInfos.SourceKind -contains 'Infrared' -and $_.SourceInfos.SourceKind -contains 'Color' } | Select-Object -First 1
@@ -196,9 +167,9 @@ try {
     }
     foreach ($reader in $readers) {
         try { Wait-Action ($reader.StopAsync()) } catch { $released = $false }
-        try { $reader.Dispose() } catch { $released = $false }
+        try { ([System.IDisposable]$reader).Dispose() } catch { $released = $false }
     }
-    try { $c.Dispose() } catch { $released = $false }
+    try { ([System.IDisposable]$c).Dispose() } catch { $released = $false }
 }
 $rgb = $packets[0].info
 $ir = @($packets | Where-Object { $_.info.format -eq 'L8' })
