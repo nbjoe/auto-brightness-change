@@ -50,7 +50,7 @@ def frame_stats(frame: Frame) -> FrameStats:
                       values.count(0)/n, values.count(1)/n)
 
 
-def _sequence(frames: tuple[Frame, ...], max_spread: float) -> tuple[int, float, float]:
+def _sequence(frames: tuple[Frame, ...], max_spread: float) -> tuple[int, list[float], float]:
     first = frames[0]
     previous = -1
     stats = []
@@ -72,7 +72,45 @@ def _sequence(frames: tuple[Frame, ...], max_spread: float) -> tuple[int, float,
         raise ValueError("SATURATED")
     if first.format == "BGR8" and median(s.dark for s in stats) >= .99:
         raise ValueError("UNDEREXPOSED")
-    return frames[len(frames)//2].t_ms, median(values), 1 - spread
+    return frames[len(frames)//2].t_ms, values, 1 - spread
+
+
+def _pairs(rgb: list[int], ir: list[int], limit: int) -> tuple[tuple[int, int], ...]:
+    """Ordered one-to-one matches for validated short bursts.
+
+    Maximize coverage within an experimental 32 ms window, then minimize
+    total skew. Require a majority of the RGB burst (two of three). With
+    no close matches, retain v1 sequential capture for aligned bursts.
+    """
+    window = min(32, limit)
+    # Avoid consuming a neighboring frame on fast streams.
+    # Base the window on RGB cadence so extra IR frames cannot shrink it.
+    if len(rgb) > 1:
+        gaps = [b-a for a, b in zip(rgb, rgb[1:])]
+        window = min(window, median(gaps)//2)
+
+    def score(path):
+        return -len(path), sum(abs(rgb[i]-ir[j]) for i, j in path)
+
+    previous = [()] * (len(ir)+1)
+    for i, t in enumerate(rgb):
+        row = [()]
+        for j, u in enumerate(ir):
+            choices = [previous[j+1], row[j]]
+            if abs(t-u) <= window:
+                choices.append(previous[j] + ((i, j),))
+            row.append(min(choices, key=score))
+        previous = row
+    matches = previous[-1]
+    if len(matches) > len(rgb)//2:
+        return matches
+    if not matches and len(rgb) == len(ir):
+        # Sequential streams can jitter around the middle-pair limit.
+        mid = len(rgb)//2
+        offset = ir[mid]-rgb[mid]
+        if abs(offset) <= limit and all(abs(b-a-offset) <= 32 for a, b in zip(rgb, ir)):
+            return tuple((i, i) for i in range(len(rgb)))
+    return ()
 
 
 class FrameMeter:
@@ -97,21 +135,30 @@ class FrameMeter:
         if any(code in reasons for code in ("RGB_BLOCKED", "RGB_FROZEN", "RGB_TIMEOUT")):
             return None
         try:
-            t, rgb, quality = _sequence(capture.rgb, self.max_spread)
+            t, values, quality = _sequence(capture.rgb, self.max_spread)
+            rgb = median(values)
         except ValueError:
             return None
         if mode == Mode.DUAL:
             failure = "IR_UNAVAILABLE"
-            if profile.ir_key and capture.ir and not any(r.startswith("IR_") for r in reasons):
+            if (profile.ir_key and capture.ir and "PAIR_SKEW" not in reasons
+                    and not any(r.startswith("IR_") for r in reasons)):
                 try:
-                    ti, ir, iq = _sequence(capture.ir, self.max_spread)
+                    _, infrared, iq = _sequence(capture.ir, self.max_spread)
                 except ValueError as error:
                     failure = str(error)
                     if not failure.startswith("IR_"):
                         failure = "IR_" + failure
                 else:
-                    skew = abs(t - ti)
-                    if skew <= self.max_skew_ms:
+                    times = [f.t_ms for f in capture.rgb]
+                    stamps = [f.t_ms for f in capture.ir]
+                    pairs = _pairs(times, stamps, self.max_skew_ms)
+                    if pairs:
+                        # Preserve A's RGB feature and timestamp. Use the matched
+                        # pair nearest the RGB middle frame for the reported skew.
+                        i, j = min(pairs, key=lambda pair: abs(times[pair[0]] - t))
+                        skew = abs(times[i] - stamps[j])
+                        ir = median(infrared[k] for _, k in pairs)
                         return Reading(profile, t, rgb, ir, min(quality, iq), skew, reasons)
                     failure = "PAIR_SKEW"
             if failure not in reasons:
