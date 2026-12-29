@@ -76,3 +76,37 @@ class CurveTests(unittest.TestCase):
         self.assertIsNone(self.model.predict(CURRENT, ANCHOR, conflict))
         repeated = replace(POINT, event=replace(POINT.event, event_id="another"))
         self.assertEqual(self.model.predict(CURRENT, ANCHOR, [POINT, repeated]).interval.lower, 47)
+
+    def test_dual_transition_and_missing_ir(self):
+        model = PersonalPredictor(dual=True)
+        query = replace(CURRENT, ir=.5, skew_ms=0)
+        history = [feedback("paired", 40, query), feedback("single", 78)]
+        at = model.predict(query, ANCHOR, history)
+        near = model.predict(replace(query, rgb=.60001), ANCHOR, history)
+        self.assertEqual(at.interval.lower, 45)
+        self.assertLess(abs(near.interval.lower - at.interval.lower), .01)
+        partial = model.predict(replace(query, ir=.6), ANCHOR, history)
+        self.assertIn("DUAL_BLENDED", partial.reasons)
+        self.assertEqual(partial.mode, Mode.DUAL)
+        single = model.predict(CURRENT, ANCHOR, history)
+        self.assertEqual(single.mode, Mode.RGB)
+        self.assertEqual(single.interval.lower, 56)
+        self.assertTrue(45 < partial.interval.lower < 56)
+        previous = at
+        for i in range(1, 301):
+            current = model.predict(replace(query, ir=.5+i/1000), ANCHOR, history)
+            self.assertLess(abs(current.interval.lower - previous.interval.lower), .3)
+            self.assertFalse(any(r.startswith("RGB_") for r in current.reasons))
+            previous = current
+        self.assertEqual(previous.mode, Mode.RGB)
+
+    def test_rgb_shape_diagnostics(self):
+        model = PersonalPredictor()
+        history = [feedback("high", 95)]
+        steep = model.predict(replace(CURRENT, rgb=.45), ANCHOR, history)
+        reverse = model.predict(replace(CURRENT, rgb=.75), ANCHOR, history)
+        self.assertIn("RGB_STEEP_STEP", steep.reasons)
+        self.assertIn("RGB_LOCAL_REVERSAL", reverse.reasons)
+        for i in range(101):
+            result = model.predict(replace(CURRENT, rgb=i/100), ANCHOR, [POINT])
+            self.assertFalse(any(r.startswith("RGB_") for r in result.reasons))
