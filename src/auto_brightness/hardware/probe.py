@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from ..contracts import Capabilities
 
-_QUERY = r"""
+_ALIAS = r"""
 $ErrorActionPreference = 'Stop'
 function Get-DeviceAlias([string]$value) {
     $hash = [Security.Cryptography.SHA256]::Create()
@@ -15,6 +15,9 @@ function Get-DeviceAlias([string]$value) {
         [BitConverter]::ToString($hash.ComputeHash($bytes)).Replace('-', '').Substring(0, 24)
     } finally { $hash.Dispose() }
 }
+"""
+
+_QUERY = _ALIAS + r"""
 $result = @{ cameras = @(); panels = @(); errors = @() }
 try {
     $devices = Get-CimInstance Win32_PnPEntity -Filter "PNPClass='Camera' OR PNPClass='Image'"
