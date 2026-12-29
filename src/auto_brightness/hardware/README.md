@@ -65,3 +65,39 @@ the sequence. No native proof provider ships in this stage. Without one,
 `capture` returns None before opening a device. Invalid IR reuses the same RGB
 sequence. FrameMeter still checks stability and pairing skew. Direct in-process
 calls have cooperative timeouts only. Use process isolation for blocking drivers.
+
+## WinRT short capture
+
+From the checkout on Windows, set the import path and explicitly request a
+diagnostic. The LEDs may light. Close other camera clients before running.
+
+```powershell
+$env:PYTHONPATH = 'src'
+python -m auto_brightness.hardware.winrt --open-camera
+```
+
+Append `--rgb-only` for RGB alone or `--lock-exposure` to test the temporary
+legacy exposure lock. Without the lock flag, diagnostics leave controls alone.
+The command chooses the first paired source group, falling back to a color
+group. It requests three samples from concurrently started readers. The JSON
+reports dimensions, QPC timestamps, normalized raw Y and L8 means, control
+readbacks, local configuration aliases and cleanup status. These means are
+diagnostic only and do not implement the learning algorithm. No converter is
+required to run the command. Check that three L8 frames and an ir_key are
+present before concluding that the second stream worked.
+
+Include `hardware/winrt_capture.ps1` beside `hardware/winrt.py` in the package.
+Use Windows PowerShell 5.1 with local script execution allowed. Run on a serial
+worker. Do not interrupt restoration by forcibly killing PowerShell. A blocked
+driver can delay return. The numeric diagnostic never requests binary output.
+
+`WinRTCamera().capture(profile, mode)` attempts the temporary lock. Use the
+profile keys from a matching locked diagnostic. The native script reads the
+optional filter-level KS gain property without setting it. An unavailable
+property, missing manual flag, changing control, mismatched RGB key or uncertain
+cleanup blocks capture. On rejection inspect `camera.error` and `camera.report`.
+No cached frames are retained. For verified streams, tightly packed pixels pass
+through an anonymous memory pipe to the lazy metering.native converters.
+Unusable IR falls back to the same RGB sequence. Pass captures through FrameMeter
+for scene stability and skew checks. The hardware check alone does not establish
+optical response, IR repeatability or suitability for training.
