@@ -34,6 +34,14 @@ class BrightnessController:
         self._candidate = None
         self._direction = 0
 
+    @property
+    def can_sample(self) -> bool:
+        return not self.manual_hold or (self._reference is not None and self.scene_delta is not None)
+
+    def invalidate_plan(self) -> None:
+        """Discard a pending prediction without releasing a manual hold."""
+        self._invalidate()
+
     def takeover(self) -> None:
         """Stop immediately, even before a pending external change settles."""
         self._invalidate()
