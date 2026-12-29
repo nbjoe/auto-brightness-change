@@ -1,8 +1,23 @@
 # Auto Brightness Change
 
-面向 Windows 笔记本内屏的自动亮度调节项目。当前处于开题阶段，仓库包含开题大纲、共享接口、契约测试和实验笔记本，尚无可运行版本。
+面向 Windows 笔记本内屏的自动亮度调节原型。目前可运行模拟学习、只读亮度监听与单档背光测试。真实设备持续自动调光尚未启用。
 
 [阅读开发大纲](docs/开发大纲.md) · [实验计划](experiments/README.md) · [测试范围](tests/README.md)
+
+## 快速运行
+
+在项目根目录打开 PowerShell，使用 Python 3.12。以下命令不会打开摄像头或修改亮度。
+
+```powershell
+$env:PYTHONPATH='src'
+python -m auto_brightness demo
+python -m auto_brightness status
+python -m auto_brightness watch --count 3
+```
+
+demo 使用内存数据库和模拟屏幕。watch 省略 --count 时持续运行，用 Ctrl+C 停止，只有变化和稳定事件会输出。缺少独立证据的亮度变化归为 UNKNOWN，不进入训练。
+
+显式执行 `python -m auto_brightness test-panel` 会在唯一活动内屏尝试改变一个百分点，并在回读仍为测试档位时恢复。检测到外部变化时放弃恢复。驱动异常、进程中止或两次检查之间的竞争都可能影响恢复，请核对 final。测试和实际持续调光分开。
 
 ## 设计目标
 
